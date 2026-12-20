@@ -920,14 +920,14 @@ Commit: `Add samples and Ollama smoke test`.
 
 #### Phase 20 — Docs
 
-**Task 37.** `README.md`:
+**Task 37.** Finish `README.md` (a status-only version was added during Slice 1):
 - the 3-command start: `git clone …`, `cd DocQA`, `docker compose up -d --build`;
 - a `curl` upload of `samples/handbook.md`, a status check, a question with citations, and an uncovered question;
 - the host-Ollama option and the test commands.
 
 Run it word for word on a clean checkout before committing.
 
-Commit: `Add README`.
+Commit: `Complete README`.
 
 **Task 38.** `DECISIONS.md`, covering at least PRD 9's list in plain language:
 - pgvector versus a separate vector database;
