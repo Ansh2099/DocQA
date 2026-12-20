@@ -1,0 +1,47 @@
+spring:
+  application:
+    name: docqa
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/docqa}
+    username: ${SPRING_DATASOURCE_USERNAME:docqa}
+    password: ${SPRING_DATASOURCE_PASSWORD:docqa}
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
+
+server:
+  tomcat:
+    max-swallow-size: 20MB
+
+docqa:
+  api-key: ${DOCQA_API_KEY:}
+  worker:
+    enabled: true
+    concurrency: 2
+    poll-interval: 2s
+    lease-duration: 5m
+    max-attempts: 5
+    backoff-base: 30s
+    backoff-cap: 10m
+  chunking:
+    max-tokens: 500
+    overlap-tokens: 80
+  retrieval:
+    top-k: 5
+    min-similarity: 0.55
+  ai:
+    base-url: ${DOCQA_AI_BASE_URL:http://localhost:11434/v1}
+    api-key: ${DOCQA_AI_API_KEY:}
+    connect-timeout: 5s
+    embedding:
+      model: ${DOCQA_EMBEDDING_MODEL:nomic-embed-text}
+      dimensions: 768
+      batch-size: 32
+      read-timeout: 60s
+      document-prefix: "search_document: "
+      query-prefix: "search_query: "
+    chat:
+      model: ${DOCQA_CHAT_MODEL:llama3.2:3b}
+      read-timeout: 120s
+      max-tokens: 1024

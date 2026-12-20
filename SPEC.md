@@ -437,7 +437,7 @@ Branch `feat/upload`, off `main` once this spec is committed.
 - `pom.xml`: Boot 4.2.1 parent, `<java.version>21</java.version>`, generated with Spring Initializr.
 - Dependencies: `spring-boot-starter-webmvc`, `-jdbc`, `-flyway`, `-validation`, `flyway-database-postgresql`, `postgresql`.
 - Test dependencies: `spring-boot-starter-test`, `spring-boot-testcontainers`, `testcontainers-postgresql`, `testcontainers-junit-jupiter`, `awaitility`.
-- Also: the Maven Wrapper, `DocQaApplication`, and `application.yml` with the config below.
+- Also: the Maven Wrapper, `DocqaApplication`, and `application.yml` with the config below.
 - `config/DocQaProperties`, a validated `@ConfigurationProperties` record.
 - The multipart limits: `spring.servlet.multipart.max-file-size=10MB` and `max-request-size=11MB` (room for multipart overhead).
 - `server.tomcat.max-swallow-size=20MB`, so Tomcat sends the `413` instead of resetting the connection.
@@ -486,7 +486,7 @@ docqa:
       max-tokens: 1024
 ```
 
-Acceptance: `./mvnw test` passes. `DocQaApplicationIT` (context load against Testcontainers) passes under `./mvnw verify` once Docker works.
+Acceptance: `./mvnw test` passes. `DocqaApplicationIT` (context load against Testcontainers) passes under `./mvnw verify` once Docker works.
 
 #### Phase 2 — Schema
 
