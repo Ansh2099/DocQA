@@ -380,7 +380,7 @@ Everything below is for the engineer building it.
 |---|---|---|
 | Java | JDK 21.0.6 (Oracle), JRE 8, JDK 11 | JDK 21 (LTS), already installed. The app image builds with `eclipse-temurin:21` |
 | Maven | 3.9.14 | Fine. The Maven Wrapper pins it in the repo |
-| Docker | CLI 29.4.3, **engine not working** | A working engine for Testcontainers and Compose. Until then, unit tests run with `./mvnw test` and `*IT` integration tests (Maven Failsafe, `./mvnw verify`) are compiled but not run |
+| Docker | Docker Desktop, engine 29.10.2 | Fine. Unit tests run with `./mvnw test`; `*IT` integration tests run under Maven Failsafe with `./mvnw verify` |
 | Ollama | 0.40.22 on the host, **no models** | `nomic-embed-text` and the chat model, or Compose pulls them (Q2) |
 
 **Versions (latest releases on Maven Central and Docker Hub, 2026-12-20)**
@@ -402,6 +402,7 @@ Vectors are passed as text (`CAST(:v AS vector)`), so the `com.pgvector:pgvector
 - Flyway needs `spring-boot-starter-flyway`, not just `flyway-core`.
 - The web starter is `spring-boot-starter-webmvc`.
 - Testcontainers' `@ServiceConnection` comes from `spring-boot-testcontainers`.
+- **The JVM runs in UTC.** On this machine the JVM's default zone is `Asia/Calcutta`, which pgjdbc sends when it connects, and the PostgreSQL 17 image rejects that legacy name. `main` sets UTC, and the `argLine` property does the same for Surefire and Failsafe. Every timestamp is `timestamptz` mapped to `Instant`, so behaviour is unchanged.
 
 ### Fixed by the PRD
 
@@ -486,7 +487,7 @@ docqa:
       max-tokens: 1024
 ```
 
-Acceptance: `./mvnw test` passes. `DocqaApplicationIT` (context load against Testcontainers) passes under `./mvnw verify` once Docker works.
+Acceptance: `./mvnw verify` passes, including `DocqaApplicationIT` (context load and Flyway against Testcontainers), and `docker compose up -d --build` starts the app.
 
 #### Phase 2 — Schema
 
