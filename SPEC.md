@@ -532,6 +532,7 @@ Commit: `Add documents table`.
 - `document/DocumentStatus` enum: `UPLOADED … DEAD`, with `@JsonValue` returning the PRD name.
 - `document/FileType` enum: `PDF, MARKDOWN, TEXT`.
 - `document/DocumentRow` record: every column except `content` and `lease_token`.
+- `document/NewDocument` record: the inserted fields (filename, file type, size, hash, bytes).
 
 Commit: `Add document model`.
 
