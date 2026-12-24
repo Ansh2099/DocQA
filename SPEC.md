@@ -1060,5 +1060,5 @@ Example `POST /ask`:
 | Q2 Ollama in Compose vs on the host | Open; default (a), Compose | Nothing; (b) changes tasks 16, 37 |
 | Q3 `202`/`200` on upload, partly ready questions | Open; default as written | Nothing |
 | Q4 validation messages | Open; default as proposed | Nothing |
-| Chat model (PRD open question) | Proposed `llama3.2:3b`; confirmed in task 36 | Task 36 |
+| Chat model (PRD open question) | `llama3.2:3b` checked on 2026-12-24 against real Ollama: it cites `[1]` and answers `NOT_FOUND` when the source lacks the answer. Cold first call 78 s (inside the 120 s timeout), warm 5 s. Final confirmation in task 36 | Task 36 |
 | Docker engine working | Needed from you | Running integration tests (`./mvnw verify`) |

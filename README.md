@@ -16,6 +16,11 @@ Phase 1 is being built in three slices (see [`SPEC.md`](SPEC.md)).
 
 Upload and document status work today. Documents stay `Uploaded` until the background pipeline lands in Slice 2. `/ask` is planned for Slice 3.
 
+Remaining work:
+
+- **Slice 2:** text extraction (PDFBox, with page numbers) and chunking; the worker's claim, lease and retry SQL; the document processor and scheduled worker; tests for concurrent claims, crash recovery, retries and `Dead` documents.
+- **Slice 3:** similarity search, grounded prompt and citation checks, `POST /ask`; tests for answers, not-found and AI failures; tuning the similarity cutoff on sample documents; `DECISIONS.md` and the final README walkthrough.
+
 ## How it works
 
 - **Upload:** the file's SHA-256 hash is unique in the database, so the same content uploaded twice, even at the same moment, creates one document. The reply comes back straight away with status `Uploaded`.
@@ -117,7 +122,7 @@ Every request needs the `X-API-Key` header.
 | Method | Path | Auth | Purpose | State |
 |---|---|---|---|---|
 | POST | `/documents` | `X-API-Key` | Upload a PDF, Markdown or text file (multipart part `file`, up to 10 MB). `202` + `Location` for a new document, `200` with the existing one for a duplicate | Works |
-| GET | `/documents/{id}` | `X-API-Key` | Status, attempt count, last error | Works (chunk count comes with Slice 2) |
+| GET | `/documents/{id}` | `X-API-Key` | Status, attempt count, last error | Works (the chunk count arrives with Slice 2) |
 | POST | `/ask` | `X-API-Key` | `{"question": "...", "documentIds": [...]}` returns an answer and its citations (document, chunk, page) | Slice 3 |
 
 ### Try it
