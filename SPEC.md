@@ -62,7 +62,7 @@ AI calls happen outside every database transaction and never retry inside the ca
 
 **Situation.** Three input errors have no PRD message: no file in the upload, a blank question and a question over 2,000 characters.
 
-**Proposed:** `File is required.`, `Question is required.`, `Question is too long.` (all `400`), and `Internal error.` (`500`) for anything unexpected.
+**Proposed:** `File is required.`, `Question is required.`, `Question is too long.` (all `400`), and `Internal error.` (`500`) for anything unexpected. Added while building `/ask`: `Too many documents.` (over 50 `documentIds`) and `Invalid request body.` (missing or malformed JSON), both `400`.
 
 **Question:** accept, or reword?
 **Answer:** (pending)
@@ -197,18 +197,18 @@ COMMIT;
 - The `DELETE` makes the finish idempotent.
 - Q1 decides whether partial embeddings are kept instead.
 
-### D7 — Chunks are about 500 tokens, packed on paragraph and sentence boundaries, with 80 tokens of overlap (PRD D3)
+### D7 — Chunks are about 120 tokens (tuned down from a 500 start), packed on paragraph and sentence boundaries, with 20 tokens of overlap (PRD D3)
 
 - **Extraction:**
   - **PDF:** PDFBox `Loader.loadPDF`, then `PDFTextStripper` one page at a time (`setStartPage(i)`/`setEndPage(i)`), giving 1-based page numbers.
   - **Markdown and text:** strict UTF-8 decode, with any leading BOM removed. No page numbers.
   - **All types:** remove `\u0000` (PostgreSQL `TEXT` rejects it), turn `\r\n` into `\n`, collapse runs of spaces and tabs, and collapse 3+ newlines to 2.
 - **Splitting into units:** paragraphs (separated by blank lines). A paragraph over the cap is split into sentences with `BreakIterator`. A sentence still over the cap is split between words, and a single word over the cap (a long URL or a run of symbols) is split by characters. Line breaks inside a paragraph become spaces. Each unit keeps its page number and token count.
-- **Packing:** add units to the current chunk while it stays within `max-tokens` (500). When the next unit doesn't fit, close the chunk and start the next one with the trailing units of the previous one that add up to at most `overlap-tokens` (80). The overlap is whole sentences or paragraphs, never part of a word. It never repeats a whole chunk, and it's dropped if it wouldn't leave room for the next unit. Units are joined with a blank line where a paragraph starts and a space otherwise, and `token_count` is the count of the joined text.
+- **Packing:** add units to the current chunk while it stays within `max-tokens` (120). When the next unit doesn't fit, close the chunk and start the next one with the trailing units of the previous one that add up to at most `overlap-tokens` (20). The overlap is whole sentences or paragraphs, never part of a word. It never repeats a whole chunk, and it's dropped if it wouldn't leave room for the next unit. Units are joined with a blank line where a paragraph starts and a space otherwise, and `token_count` is the count of the joined text.
 - **Chunk fields:** `chunk_index` (from 0), `token_count`, `page_start` (page of the first unit), `page_end` (page of the last unit). The pages are null for Markdown and text.
-- **Why these numbers:** chunks that are too large blur several topics into one vector, so similarity drops and citations get vague. Chunks that are too small lose the context a fact needs and spread one answer over many chunks. 500 is a common starting point for this embedding model. 80 tokens (16%) keeps a fact on a boundary whole in at least one chunk without much duplicate storage. Both are config, and `DECISIONS.md` records the final values after tuning (task 36).
+- **Why these numbers:** chunks that are too large blur several topics into one vector, so similarity drops and citations get vague. Chunks that are too small lose the context a fact needs and spread one answer over many chunks. 500 / 80 was the starting point. Task 36 measured 500, 300, 200 and 120 on the samples: only 120 / 20 separated answerable from unanswerable questions, and at 500 two answerable questions matched the wrong chunk. The overlap stays at about 16%. Both are config; `DECISIONS.md` has the measurements.
 
-### D8 — Retrieval uses cosine distance on an HNSW index, the top 5, and a similarity floor of 0.55 (PRD D2, D4, 7.3)
+### D8 — Retrieval uses cosine distance on an HNSW index, the top 5, and a similarity floor of 0.60 (PRD D2, D4, 7.3)
 
 ```sql
 SELECT * FROM (
@@ -229,7 +229,8 @@ ORDER  BY nearest.distance;
 - **Cutoff outside the subquery:** the inner `ORDER BY … LIMIT` is the shape the HNSW index serves. A distance filter inside it would stop the index being used.
 - **Filtered scans:** the query runs with `SET LOCAL hnsw.iterative_scan = relaxed_order`. When filtering by document leaves too few candidates in the first index pass, pgvector keeps scanning instead of returning fewer than `top-k` rows.
 - **Nothing above the cutoff:** the answer is "I couldn't find this in your documents." with no citations, and **the chat model isn't called**.
-- **0.55** is a starting value. Task 36 measures the similarities of known-relevant and unrelated questions on the sample documents and sets the final value, which goes in `DECISIONS.md`.
+- **0.60** replaced the 0.55 starting value after task 36: with 120-token chunks the lowest answerable question scored 0.633 and the highest unanswerable one 0.619. The two near misses above 0.60 reach the model, which replies `NOT_FOUND`. End to end with `llama3.2:3b`, 20 of 20 questions were right. Numbers in `DECISIONS.md`.
+- **No ids named:** the query has no id filter and searches every `Ready` document. Named ids go in as `c.document_id IN (:documentIds)`, at most 50.
 
 ### D9 — The model must cite sources, and code rejects answers it can't tie to one (PRD 7.3, 6.5)
 
@@ -329,7 +330,7 @@ Every error body is `{"error": "<message>"}`.
 
 **A5 — Status is text with a `CHECK`, not a PostgreSQL enum.** It's simpler to bind from JDBC and to extend in a migration. It's stored uppercase (`READY`), and the API shows the PRD's names (`Ready`) through `@JsonValue`.
 
-**A6 — Tokens are counted with JTokkit's `cl100k_base`.** It's pure Java, with no native libraries. It isn't `nomic-embed-text`'s own tokenizer (BERT WordPiece), but the counts are close for English, and 500 tokens is far below the model's context, so the difference can't cause truncation.
+**A6 — Tokens are counted with JTokkit's `cl100k_base`.** It's pure Java, with no native libraries. It isn't `nomic-embed-text`'s own tokenizer (BERT WordPiece), but the counts are close for English, and 120-token chunks are far below the model's context, so the difference can't cause truncation.
 
 **A7 — `nomic-embed-text` gets its task prefixes.** Chunks are embedded as `search_document: …` and questions as `search_query: …`, which the model was trained with and which noticeably improve retrieval. Both prefixes are config, so another provider can set them to empty.
 
@@ -339,7 +340,7 @@ Every error body is `{"error": "<message>"}`.
 
 **A9 — No jitter in the backoff.** There's one queue polled by a few workers, so there's no crowd of clients to spread out.
 
-**A10 — Ollama's context is set to 8,192 tokens.** Ollama's OpenAI endpoint can't set the context size per request, and a prompt longer than the context is silently cut from the front, which would drop the grounding rules. The prompt is at most about 3,000 tokens (5 × 500 plus instructions). Compose sets `OLLAMA_CONTEXT_LENGTH=8192`, and the README tells host-Ollama users to do the same.
+**A10 — Ollama's context is set to 8,192 tokens.** Ollama's OpenAI endpoint can't set the context size per request, and a prompt longer than the context is silently cut from the front, which would drop the grounding rules. The prompt is at most about 1,000 tokens with the tuned chunk size (5 × 120 plus instructions), and was designed for up to 3,000 (5 × 500). Compose sets `OLLAMA_CONTEXT_LENGTH=8192`, and the README tells host-Ollama users to do the same.
 
 **A11 — Tests use the real database and a fake AI.**
 - Every integration test runs on PostgreSQL with pgvector in Testcontainers (PRD 9).
@@ -465,11 +466,11 @@ docqa:
     backoff-base: 30s
     backoff-cap: 10m
   chunking:
-    max-tokens: 500
-    overlap-tokens: 80
+    max-tokens: 120
+    overlap-tokens: 20
   retrieval:
     top-k: 5
-    min-similarity: 0.55
+    min-similarity: 0.60
   ai:
     base-url: ${DOCQA_AI_BASE_URL:http://localhost:11434/v1}
     api-key: ${DOCQA_AI_API_KEY:}
@@ -784,7 +785,7 @@ Commit: `Add document worker`.
 - `PdfParserTest`: a two-page PDF built with PDFBox in the test gives page numbers 1 and 2; a blank-page PDF gives a permanent error; corrupt bytes give a permanent error.
 - `TextParserTest`: a BOM is stripped; invalid UTF-8 gives a permanent error; `\u0000` is removed.
 - `ChunkerSizeTest`: no chunk exceeds `max-tokens`; an oversized sentence is hard-split.
-- `ChunkerOverlapTest`: the overlap is whole units of at most 80 tokens.
+- `ChunkerOverlapTest`: the overlap is whole units of at most `overlap-tokens`.
 - `ChunkerPageTrackingTest`: a chunk across a page break records both pages.
 - `TextNormalizerTest` and `DocumentParserTest`: the normalization rules, and D5's empty and blank-text checks.
 - `BackoffTest`: 30, 60, 120, 240, and the cap.
@@ -848,7 +849,8 @@ Branch `feat/ask`, stacked on `feat/pipeline`.
 - `ask/ChunkSearchRepository.search(float[] query, List<UUID> documentIds, int topK, double maxDistance)`: D8's query, in a transaction that runs `SET LOCAL hnsw.iterative_scan = relaxed_order` first.
 - `DocumentRepository`:
   - `Map<UUID, DocumentStatus> findStatuses(Collection<UUID> ids)`;
-  - `List<UUID> findReadyIds()`.
+  - `boolean anyReady()`. Listing every `Ready` id was dropped: with no ids named, the search simply has no id filter, so a large library never becomes a huge `IN` list.
+- `documentIds` is `null` for "every `Ready` document".
 
 Commit: `Add chunk search`.
 
@@ -857,10 +859,10 @@ Commit: `Add chunk search`.
 **Task 30.** The DTOs and mapper:
 - `dto/AskRequest`:
   - `question`: `@NotBlank`, `@Size(max = 2000)`, with Q4's messages;
-  - `documentIds`: `@Size(max = 50)`, a list of strings so a malformed id gives `404` rather than a parse error.
+  - `documentIds`: `@Size(max = 50, message = "Too many documents.")`, a list of strings so a malformed (or `null`) id gives `404` rather than a parse error.
 - `dto/AskResponse { answer, citations, notReadyDocumentIds }`.
 - `dto/CitationResponse { source, documentId, filename, chunkIndex, pageStart, pageEnd, similarity, excerpt }`. The excerpt is the first 300 characters.
-- `mapper/CitationMapper.toResponse(int source, ChunkMatch)`, with a null guard.
+- `mapper/CitationMapper.toResponse(int source, ChunkMatch)`, with a null guard. It rounds the similarity to 3 decimals and adds `…` to a cut excerpt.
 
 Commit: `Add ask DTOs and mapper`.
 
@@ -868,7 +870,8 @@ Commit: `Add ask DTOs and mapper`.
 
 **Task 31.** Prompt and answer handling:
 - `ask/PromptBuilder`: D9's system and user messages.
-- `ask/AnswerParser.parse(String reply, int sourceCount)` returns a `ParsedAnswer(boolean found, String text, List<Integer> cited)` (D9 checks 1–4).
+- `ask/AnswerParser.parse(String reply, int sourceCount)` returns a `ParsedAnswer(boolean found, String text, List<Integer> cited)` (D9 checks 1–4). Out-of-range markers are also removed from the answer text, so it never shows `[7]` when 5 sources were sent. Markers are 1–3 digits.
+- Both are static utility classes (no state, nothing to inject), like the parsers.
 
 Commit: `Add prompt builder and answer parser`.
 
@@ -889,7 +892,8 @@ Commit: `Add ask service`.
 **Task 33.** `ask/AskController`: `POST /ask`. `GlobalExceptionHandler` gains:
 - `DocumentNotReadyException` → 409;
 - `AiUnavailableException` → 503;
-- `MethodArgumentNotValidException` → 400 with the field's message.
+- `MethodArgumentNotValidException` → 400 with the field's message (the alphabetically first, if several fail);
+- `HttpMessageNotReadableException` → 400 `Invalid request body.`.
 
 Commit: `Add ask endpoint`.
 
@@ -918,7 +922,7 @@ Commit: `Add prompt and answer tests`.
     - an `Uploaded` id gives `409`;
     - no `Ready` documents at all gives `409`;
     - a mix of ready and not-ready ids searches only the `Ready` one and lists the other.
-- `AskAiFailureIT`, with the real `OpenAiCompatibleClient` pointed at WireMock:
+- `AskAiFailureIT`, with the real `OpenAiCompatibleClient` pointed at WireMock. `FakeAiClients` loads only when `docqa.test.fake-ai` isn't `false`, so this class sets it to `false` and gets its own context. A working-AI case proves the setup reaches the chat call:
   - the embedding call returning 500 gives `503`;
   - a chat read timeout gives `503`;
   - a connection reset gives `503`;
