@@ -317,7 +317,7 @@ Every error body is `{"error": "<message>"}`.
 
 **A1 — `JdbcClient` with hand-written SQL, no JPA.** Every statement that carries a guarantee (`ON CONFLICT`, `SKIP LOCKED`, fenced updates, the vector search) is SQL you can read in the repository class. Rows are Java records. With JPA, these would be native queries anyway, and loading a `Document` entity would risk pulling 10 MB of `content` into memory for a status check.
 
-**A2 — An OpenAI-compatible HTTP client, not Spring AI.** Ollama serves the OpenAI API at `/v1`, and so do OpenAI, vLLM, LM Studio and Groq. Swapping provider is `base-url`, `api-key` and `model` in config (PRD 7.5). The two calls needed are about 100 lines with every timeout visible. Spring AI would add auto-configuration and an abstraction layer to explain in an interview. A provider must return 768-dimension vectors. OpenAI's `text-embedding-3-small` can, with `dimensions: 768`, which is exposed as config.
+**A2 — An OpenAI-compatible HTTP client, not Spring AI.** Ollama serves the OpenAI API at `/v1`, and so do OpenAI, vLLM, LM Studio and Groq. Swapping provider is `base-url`, `api-key` and `model` in config (PRD 7.5). The two calls needed are about 100 lines with every timeout visible. Spring AI would add auto-configuration and an abstraction layer to explain in an interview. A provider must return 768-dimension vectors. OpenAI's `text-embedding-3-small` can, with a `dimensions: 768` request field; adding that field is a one-line change if that provider is ever used.
 
 **A3 — A plain servlet filter for the API key, not Spring Security.**
 - One static key needs one `OncePerRequestFilter`, registered first and applied to every path, health checks included (PRD 7.5: "every request").
@@ -670,25 +670,39 @@ CREATE INDEX idx_document_chunks_embedding
 
 Commit: `Add chunks table`.
 
+`ChunkSchemaIT` checks the migration on real pgvector: a 768-dimension vector is stored, 767 is rejected, a duplicate chunk index and a backwards page range are rejected, deleting a document deletes its chunks, cosine distance ranks the closer vector first, and the HNSW `vector_cosine_ops` index exists.
+
+Commit: `Add chunk schema tests`.
+
 #### Phase 9 — AI client
 
 **Task 15.** The AI client:
 - `ai/EmbeddingClient { List<float[]> embed(List<String> inputs) }`.
 - `ai/ChatClient { String complete(String system, String user) }`.
-- `ai/AiUnavailableException`.
+- `ai/AiUnavailableException`: a plain `RuntimeException` carrying a short reason (used for `last_error`). It is not an `ApiException`: the ask path maps it to the PRD's `503` message in Slice 3.
+- `dto/ai/*`: the OpenAI wire format as records (`EmbeddingRequest`, `EmbeddingResponse`, `ChatRequest`, `ChatMessage`, `ChatResponse`). Commit: `Add AI request and response shapes`.
 - `ai/OpenAiCompatibleClient` implements both:
   - `POST {base-url}/embeddings` with `{model, input: [...]}`, reading `data[i].embedding`;
   - `POST {base-url}/chat/completions` with `{model, messages, temperature: 0, max_tokens, stream: false}`, reading `choices[0].message.content` and `finish_reason`;
   - every D10 check;
   - `Authorization: Bearer` only when `api-key` is set.
-- `config/AiClientConfig` builds two `RestClient`s (embedding and chat read timeouts) on a JDK `HttpClient` pinned to HTTP/1.1 with the connect timeout.
+  - vectors are returned in input order (sorted by `index`).
+- `OpenAiCompatibleClient.create(DocQaProperties.Ai)` builds two `RestClient`s (embedding and chat read timeouts) on one JDK `HttpClient` pinned to HTTP/1.1 with the connect timeout. `config/AiClientConfig` exposes it as the bean behind both interfaces. Tests call `create` directly.
+- Note: Spring 7's `JdkClientHttpRequestFactory` enforces the read timeout by cancelling the request, so a timeout surfaces as `Request cancelled`.
 
 Commit: `Add AI client`.
 
+Tests (WireMock, no Spring context), split by concern:
+- `OpenAiCompatibleClientEmbeddingTest`: request body and bearer header, no header without a key, input order, empty input makes no call, wrong vector count, missing `data`, wrong vector size.
+- `OpenAiCompatibleClientChatTest`: request body (`temperature 0.0`, `max_tokens`, `stream false`, system + user), answer returned on `stop`, failure on `length` or a missing `finish_reason`, no choices, no content.
+- `OpenAiCompatibleClientFailureTest`, for both calls: 500, 404, 429, a 5 s delay (fails after the read timeout, not before), connection reset, empty reply, unreadable body, nothing listening.
+
+Commit: `Add AI client tests` (includes the WireMock dependency).
+
 **Task 16.** Compose gains:
-- `ollama` (`ollama/ollama`, volume `ollama`, `OLLAMA_CONTEXT_LENGTH=8192`);
+- `ollama` (`ollama/ollama:0.40.25`, volume `ollama`, `OLLAMA_CONTEXT_LENGTH=8192`, healthcheck `ollama list`). Its port is **not** published: the app reaches it on the Compose network, and a host Ollama already on 11434 doesn't clash;
 - `ollama-init`, a one-shot that pulls `nomic-embed-text` and `${DOCQA_CHAT_MODEL}`;
-- `DOCQA_AI_BASE_URL=http://ollama:11434/v1` on `app`.
+- `DOCQA_AI_BASE_URL` defaults to `http://ollama:11434/v1` on `app`, overridable in `.env` (host Ollama: `http://host.docker.internal:11434/v1`).
 
 The app doesn't wait for the pull: documents uploaded meanwhile retry (404 model-not-found is temporary, D5).
 
