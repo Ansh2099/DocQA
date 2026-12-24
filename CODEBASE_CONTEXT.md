@@ -1,0 +1,58 @@
+# Codebase context
+
+Quick reference for working in this repository. `PRD.md` is the product contract, `SPEC.md` the engineering spec (decisions D1–D12, engineering calls A1–A14, task plan), and `CLAUDE.md` the coding and commit rules.
+
+## Stack
+
+Java 21, Spring Boot 4.2.1 (Web MVC, JDBC, Flyway, Validation), PostgreSQL 17 + pgvector 1.0, Maven Wrapper, JUnit 5 + Testcontainers.
+
+## Packages (`src/main/java/com/docqa`)
+
+| Package | Contents |
+|---|---|
+| `com.docqa` | `DocqaApplication`: sets the JVM to UTC, then starts Spring |
+| `config` | `DocQaProperties` (all `docqa.*` settings, validated at startup), `ApiKeyFilterConfig` |
+| `security` | `ApiKeyFilter`: checks `X-API-Key` on every request before anything else runs |
+| `error` | `ApiException` (status + PRD message) and its subclasses; `GlobalExceptionHandler` turns every error into `{"error": "..."}` |
+| `document` | Upload and status: `DocumentController`, `DocumentService`, `DocumentRepository`, `FileTypeDetector`, `ContentHasher`, row records and enums |
+| `dto` | API response/request records |
+| `mapper` | `DocumentMapper` (row → response) |
+
+## Database
+
+Flyway migrations in `src/main/resources/db/migration`:
+
+| Version | File | Creates |
+|---|---|---|
+| V1 | `V1__create_documents.sql` | `documents`: file bytes, SHA-256 `content_hash` (unique), status, attempts, lease token/expiry, retry time, last error |
+
+**Next migration: V2.** Never edit a migration that has already run.
+
+## Rules specific to this codebase
+
+- **SQL is written by hand with `JdbcClient`.** No JPA. Rows are Java records (`DocumentRow`). Never `SELECT *`, and never select `documents.content` except in the worker.
+- **The database enforces the guarantees.**
+  - Duplicate uploads: `INSERT … ON CONFLICT (content_hash) DO NOTHING RETURNING id`, then look up by hash.
+  - Worker claims (Slice 2): `FOR UPDATE SKIP LOCKED`.
+  - Writes are fenced by `lease_token`.
+- **Times come from the database (`now()`)**, are stored as `TIMESTAMPTZ` and read as `Instant`. The JVM runs in UTC (the PostgreSQL 17 image rejects the legacy `Asia/Calcutta` zone name the driver would otherwise send).
+- **Statuses** are stored uppercase (`READY`) and shown as the PRD's names (`Ready`) through `@JsonValue` on `DocumentStatus`.
+- **Errors:** throw an `ApiException` subclass with the exact PRD message. Never build error bodies in controllers.
+
+## Tests
+
+- `*Test`: unit tests, run by Surefire (`./mvnw test`), no Docker.
+- `*IT`: integration tests, run by Failsafe (`./mvnw verify`). They extend `IntegrationTest`:
+  - real PostgreSQL + pgvector via Testcontainers;
+  - `TRUNCATE documents CASCADE` before each test;
+  - worker scheduling off;
+  - HTTP helpers (`upload`, `send`) that never throw on 4xx/5xx.
+
+## Key paths
+
+| Path | What |
+|---|---|
+| `src/main/resources/application.yml` | All settings and defaults |
+| `docker-compose.yml` | `postgres`, `app` |
+| `src/test/java/com/docqa/TestcontainersConfiguration.java` | The pgvector test container |
+| `src/test/java/com/docqa/IntegrationTest.java` | Base class for every `*IT` |
