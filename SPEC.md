@@ -556,13 +556,14 @@ Commit: `Add document response and mapper`.
 #### Phase 5 — Services
 
 **Task 7.** File type and hash helpers:
-- `document/FileTypeDetector.detect(String filename, byte[] firstBytes)` returns a `FileType` or throws `UnsupportedFileTypeException` (A12).
+- `document/FileTypeDetector.detect(String filename, byte[] content)` returns a `FileType` or throws `UnsupportedFileTypeException` (A12). An empty `.pdf` skips the magic-byte check so it reaches the pipeline and goes to `Dead` (PRD 8).
+- `error/ApiException`: a base class carrying the HTTP status and the PRD message. `UnsupportedFileTypeException` (415) and `DocumentNotFoundException` (404) extend it.
 - `document/ContentHasher.sha256Hex(byte[])`.
 
 Commit: `Add file type detection and hashing`.
 
 **Task 8.** `document/DocumentService`:
-- `UploadResult upload(MultipartFile)` returns `(DocumentResponse document, boolean created)`. It throws `FileRequiredException` for a missing or absent part. An empty file is accepted: it goes to `Dead` in the pipeline (PRD 8).
+- `UploadResult upload(MultipartFile)` returns `(DocumentResponse document, boolean created)`. Only the base name of the uploaded filename is stored (no client paths). An empty file is accepted: it goes to `Dead` in the pipeline (PRD 8). A missing part never reaches the service: Spring rejects it first (task 10).
 - `DocumentResponse get(String id)` throws `DocumentNotFoundException` for an unknown or malformed id.
 
 Commit: `Add upload service`.
@@ -572,18 +573,17 @@ Commit: `Add upload service`.
 **Task 9.** The API key:
 - `security/ApiKeyFilter`, a `OncePerRequestFilter` registered through a `FilterRegistrationBean` at `Ordered.HIGHEST_PRECEDENCE`.
 - It writes the `401` body itself, because exception handlers don't run for filters.
-- A startup check that `docqa.api-key` isn't blank.
+- The startup check that `docqa.api-key` isn't blank is the `@NotBlank` on `DocQaProperties` (task 1).
 
 Commit: `Add API key filter`.
 
 **Task 10.** Errors and endpoints:
 - `error/GlobalExceptionHandler` with D12's mappings:
-  - `MaxUploadSizeExceededException` → 413;
-  - `UnsupportedFileTypeException` → 415;
-  - `DocumentNotFoundException` → 404;
-  - `FileRequiredException` → 400;
-  - `MissingServletRequestPartException` → 400;
-  - `Exception` → 500 `Internal error.`, logged with the stack trace.
+  - `ApiException` → its own status and message (415, 404, and later 409 and 503);
+  - `MaxUploadSizeExceededException` → 413 `File too large.`;
+  - `MissingServletRequestPartException` and `MultipartException` (not a multipart request) → 400 `File is required.`;
+  - Spring's own errors (unknown path, wrong method) keep their status, with the reason phrase as the message (`Not Found.`), so every error has the same shape;
+  - anything else → 500 `Internal error.`, logged with the stack trace.
 - `document/DocumentController`:
   - `POST /documents` (part `file`) returns `202` with `Location: /documents/{id}`, or `200` for a duplicate;
   - `GET /documents/{id}`.
@@ -593,10 +593,15 @@ Commit: `Add document endpoints`.
 #### Phase 7 — Tests
 
 **Task 11.** Base class and unit tests:
-- `IntegrationTest` base class: one shared `PostgreSQLContainer` (`pgvector/pgvector:1.0.0-pg17`, `@ServiceConnection`), `@SpringBootTest(webEnvironment = RANDOM_PORT)`, `docqa.worker.enabled=false`, and a `TRUNCATE document_chunks, documents` before each test (chunks from Slice 2 on).
-- `FileTypeDetectorTest`: each allowed extension, mixed case, unknown extension, a `.pdf` without the magic bytes, and a file with no extension.
+- Unit tests:
+  - `FileTypeDetectorTest`: each allowed extension, mixed case, unknown extension, a `.pdf` without the magic bytes, an empty `.pdf`, a file with no extension;
+  - `ContentHasherTest`: known SHA-256 values;
+  - `DocumentServiceTest` (Mockito, real detector and mapper as `@Spy`): new vs duplicate, what is inserted, rejection before any database call, malformed id.
 
-Commit: `Add test base and file type tests`.
+  Commit: `Add upload unit tests`.
+- `IntegrationTest` base class: Testcontainers PostgreSQL (`pgvector/pgvector:1.0.0-pg17`, `@ServiceConnection`), shared through Spring's test-context cache; `@SpringBootTest(webEnvironment = RANDOM_PORT)`; `docqa.worker.enabled=false`; `TRUNCATE documents CASCADE` before each test (which also clears chunks from Slice 2 on); HTTP helpers built on `RestClient`. `DocqaApplicationIT` extends it.
+
+  Commit: `Add integration test base`.
 
 **Task 12.** `UploadIT` and `AuthIT`, through HTTP with a `RestClient`:
 - `UploadIT`:
@@ -610,8 +615,9 @@ Commit: `Add test base and file type tests`.
   - 10 MB + 1 byte gives `413`;
   - no file part gives `400`;
   - an unknown id gives `404`;
-  - `GET /documents/not-a-uuid` gives `404`.
-- `AuthIT`, for each endpoint:
+  - `GET /documents/not-a-uuid` gives `404`;
+  - exactly 10 MB is accepted, an empty file is accepted, and an unknown path keeps the `{"error": ...}` shape.
+- `AuthIT`, for each endpoint (including `/ask` and `/`, which don't exist yet, proving the filter runs first):
   - no header gives `401`;
   - a wrong key gives `401`;
   - an upload with a wrong key writes no row.
