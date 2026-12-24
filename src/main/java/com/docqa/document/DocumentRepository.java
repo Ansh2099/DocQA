@@ -14,7 +14,8 @@ public class DocumentRepository {
 
 	private static final String SELECT_DOCUMENT = """
 			SELECT id, filename, file_type, size_bytes, status, attempt_count, last_error,
-			       next_retry_at, created_at, updated_at
+			       next_retry_at, created_at, updated_at,
+			       (SELECT count(*) FROM document_chunks c WHERE c.document_id = documents.id) AS chunk_count
 			FROM documents
 			""";
 
@@ -64,6 +65,7 @@ public class DocumentRepository {
 				rs.getInt("attempt_count"),
 				rs.getString("last_error"),
 				toInstant(rs.getObject("next_retry_at", OffsetDateTime.class)),
+				rs.getInt("chunk_count"),
 				toInstant(rs.getObject("created_at", OffsetDateTime.class)),
 				toInstant(rs.getObject("updated_at", OffsetDateTime.class)));
 	}

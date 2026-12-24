@@ -20,6 +20,7 @@ public class DocumentMapper {
 				row.attemptCount(),
 				row.lastError(),
 				row.nextRetryAt(),
+				row.chunkCount(),
 				row.createdAt(),
 				row.updatedAt());
 	}

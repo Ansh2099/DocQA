@@ -115,6 +115,6 @@ class DocumentServiceTest {
 
 	private static DocumentRow row(UUID id, String filename) {
 		Instant now = Instant.parse("2026-12-20T10:00:00Z");
-		return new DocumentRow(id, filename, FileType.TEXT, CONTENT.length, DocumentStatus.UPLOADED, 0, null, null, now, now);
+		return new DocumentRow(id, filename, FileType.TEXT, CONTENT.length, DocumentStatus.UPLOADED, 0, null, null, 0, now, now);
 	}
 }

@@ -12,6 +12,7 @@ public record DocumentRow(
 		int attemptCount,
 		String lastError,
 		Instant nextRetryAt,
+		int chunkCount,
 		Instant createdAt,
 		Instant updatedAt) {
 }
