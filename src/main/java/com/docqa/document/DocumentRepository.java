@@ -4,6 +4,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -53,6 +56,22 @@ public class DocumentRepository {
 				.param("id", id)
 				.query(DocumentRepository::mapRow)
 				.optional();
+	}
+
+	public Map<UUID, DocumentStatus> findStatuses(Collection<UUID> ids) {
+		Map<UUID, DocumentStatus> statuses = new HashMap<>();
+		jdbc.sql("SELECT id, status FROM documents WHERE id IN (:ids)")
+				.param("ids", ids)
+				.query(rs -> {
+					statuses.put(rs.getObject("id", UUID.class), DocumentStatus.valueOf(rs.getString("status")));
+				});
+		return statuses;
+	}
+
+	public boolean anyReady() {
+		return jdbc.sql("SELECT EXISTS (SELECT 1 FROM documents WHERE status = 'READY')")
+				.query(Boolean.class)
+				.single();
 	}
 
 	private static DocumentRow mapRow(ResultSet rs, int rowNum) throws SQLException {
