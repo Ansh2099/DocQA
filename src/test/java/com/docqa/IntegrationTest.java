@@ -1,5 +1,6 @@
 package com.docqa;
 
+import com.docqa.ai.FakeEmbeddingClient;
 import com.docqa.security.ApiKeyFilter;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,7 +19,7 @@ import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-@Import(TestcontainersConfiguration.class)
+@Import({TestcontainersConfiguration.class, FakeAiClients.class})
 @SpringBootTest(
 		webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
 		properties = {"docqa.api-key=" + IntegrationTest.API_KEY, "docqa.worker.enabled=false"})
@@ -34,11 +35,15 @@ public abstract class IntegrationTest {
 	@Autowired
 	protected JdbcClient jdbc;
 
+	@Autowired
+	protected FakeEmbeddingClient embeddings;
+
 	protected RestClient http;
 
 	@BeforeEach
 	void resetDatabaseAndClient() {
 		jdbc.sql("TRUNCATE documents CASCADE").update();
+		embeddings.reset();
 		http = RestClient.builder().baseUrl("http://localhost:" + port).build();
 	}
 
