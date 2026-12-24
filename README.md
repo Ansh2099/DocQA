@@ -11,14 +11,13 @@ Phase 1 is being built in three slices (see [`SPEC.md`](SPEC.md)).
 | Slice | Scope | State |
 |---|---|---|
 | 1. Upload | Project setup, Docker Compose, `documents` schema, API key, duplicate-safe upload, document status | **Done** |
-| 2. Pipeline | Background workers with leases, retries and `Dead` handling; PDF/Markdown/text parsing, chunking, embeddings | In progress: `document_chunks` table (pgvector, HNSW) and the AI client done; parsing and chunking next |
+| 2. Pipeline | Background workers with leases, retries and `Dead` handling; PDF/Markdown/text parsing, chunking, embeddings | **Done** |
 | 3. Asking | Similarity search, grounded answers with citations, AI failure handling, `DECISIONS.md` | Not started |
 
-Upload and document status work today. Documents stay `Uploaded` until the background pipeline lands in Slice 2. `/ask` is planned for Slice 3.
+Upload, background processing and document status work today: an uploaded file is parsed, chunked, embedded and stored, and its status moves to `Ready` (or `Failed`, retried, then `Dead`). `/ask` is planned for Slice 3.
 
 Remaining work:
 
-- **Slice 2:** text extraction (PDFBox, with page numbers) and chunking; the worker's claim, lease and retry SQL; the document processor and scheduled worker; tests for concurrent claims, crash recovery, retries and `Dead` documents.
 - **Slice 3:** similarity search, grounded prompt and citation checks, `POST /ask`; tests for answers, not-found and AI failures; tuning the similarity cutoff on sample documents; `DECISIONS.md` and the final README walkthrough.
 
 ## How it works
@@ -36,7 +35,7 @@ Remaining work:
 - Java 21, Spring Boot 4.2.1 (Web MVC, JDBC via `JdbcClient`, Flyway, Validation)
 - PostgreSQL 17 with pgvector 1.0 (`pgvector/pgvector:1.0.0-pg17`)
 - Ollama through its OpenAI-compatible API: `nomic-embed-text` (768-dimension embeddings) and `llama3.2:3b` for answers
-- Apache PDFBox and JTokkit for parsing and chunking *(Slice 2)*
+- Apache PDFBox and JTokkit for parsing and chunking
 - JUnit 5, Testcontainers, WireMock, Awaitility
 
 ## Prerequisites
@@ -122,7 +121,7 @@ Every request needs the `X-API-Key` header.
 | Method | Path | Auth | Purpose | State |
 |---|---|---|---|---|
 | POST | `/documents` | `X-API-Key` | Upload a PDF, Markdown or text file (multipart part `file`, up to 10 MB). `202` + `Location` for a new document, `200` with the existing one for a duplicate | Works |
-| GET | `/documents/{id}` | `X-API-Key` | Status, attempt count, last error | Works (the chunk count arrives with Slice 2) |
+| GET | `/documents/{id}` | `X-API-Key` | Status, attempt count, last error, chunk count | Works |
 | POST | `/ask` | `X-API-Key` | `{"question": "...", "documentIds": [...]}` returns an answer and its citations (document, chunk, page) | Slice 3 |
 
 ### Try it
@@ -138,8 +137,20 @@ curl -i -H "X-API-Key: local-dev-key" -F "file=@handbook.md" localhost:8080/docu
 ```
 HTTP/1.1 202
 Location: /documents/7c3925d9-94f9-4ae9-84d2-a3699aaf42de
-{"id":"7c3925d9-…","filename":"handbook.md","fileType":"MARKDOWN","sizeBytes":57,"status":"Uploaded","attemptCount":0,"lastError":null,"nextRetryAt":null,"createdAt":"…","updatedAt":"…"}
+{"id":"7c3925d9-…","filename":"handbook.md","fileType":"MARKDOWN","sizeBytes":57,"status":"Uploaded","attemptCount":0,"lastError":null,"nextRetryAt":null,"chunkCount":0,"createdAt":"…","updatedAt":"…"}
 ```
+
+A worker picks it up within a couple of seconds. Poll the document until it's `Ready`:
+
+```bash
+curl -H "X-API-Key: local-dev-key" localhost:8080/documents/<id>
+```
+
+```
+{"id":"7c3925d9-…","status":"Ready","attemptCount":1,"lastError":null,"nextRetryAt":null,"chunkCount":1,…}
+```
+
+If the embedding model isn't available yet (Compose is still pulling it on first start), the document goes `Failed` with the AI error in `lastError` and a `nextRetryAt`, and is retried after 30 s, 1 min, 2 min and 4 min. It becomes `Ready` on the first attempt that works.
 
 Uploading the same content again, under any name, returns `200` with the same `id`:
 
