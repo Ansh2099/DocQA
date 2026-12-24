@@ -6,7 +6,7 @@ import com.docqa.document.DocumentStatus;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 
-abstract class PipelineIntegrationTest extends IntegrationTest {
+public abstract class PipelineIntegrationTest extends IntegrationTest {
 
 	protected static final String TEST_WORKER = "test-worker";
 
