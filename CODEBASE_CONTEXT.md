@@ -25,8 +25,9 @@ Flyway migrations in `src/main/resources/db/migration`:
 | Version | File | Creates |
 |---|---|---|
 | V1 | `V1__create_documents.sql` | `documents`: file bytes, SHA-256 `content_hash` (unique), status, attempts, lease token/expiry, retry time, last error |
+| V2 | `V2__create_document_chunks.sql` | `vector` extension; `document_chunks` (text, token count, page range, `vector(768)` embedding, unique per document + index, cascade delete) with an HNSW `vector_cosine_ops` index |
 
-**Next migration: V2.** Never edit a migration that has already run.
+**Next migration: V3.** Never edit a migration that has already run.
 
 ## Rules specific to this codebase
 
@@ -36,6 +37,7 @@ Flyway migrations in `src/main/resources/db/migration`:
   - Worker claims (Slice 2): `FOR UPDATE SKIP LOCKED`.
   - Writes are fenced by `lease_token`.
 - **Times come from the database (`now()`)**, are stored as `TIMESTAMPTZ` and read as `Instant`. The JVM runs in UTC (the PostgreSQL 17 image rejects the legacy `Asia/Calcutta` zone name the driver would otherwise send).
+- **Vectors** are passed to SQL as text literals (`CAST(:embedding AS vector)`, format `[0.1,0.2,…]`); no pgvector Java library. Distance is cosine (`<=>`).
 - **Statuses** are stored uppercase (`READY`) and shown as the PRD's names (`Ready`) through `@JsonValue` on `DocumentStatus`.
 - **Errors:** throw an `ApiException` subclass with the exact PRD message. Never build error bodies in controllers.
 
@@ -44,7 +46,7 @@ Flyway migrations in `src/main/resources/db/migration`:
 - `*Test`: unit tests, run by Surefire (`./mvnw test`), no Docker.
 - `*IT`: integration tests, run by Failsafe (`./mvnw verify`). They extend `IntegrationTest`:
   - real PostgreSQL + pgvector via Testcontainers;
-  - `TRUNCATE documents CASCADE` before each test;
+  - `TRUNCATE documents CASCADE` before each test (also empties `document_chunks`);
   - worker scheduling off;
   - HTTP helpers (`upload`, `send`) that never throw on 4xx/5xx.
 
