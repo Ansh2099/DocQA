@@ -73,7 +73,7 @@ class PipelineIT extends PipelineIntegrationTest {
 				.param("id", id).query(Integer.class).list())
 				.containsExactlyElementsOf(IntStream.range(0, (int) chunks).boxed().toList());
 		assertThat(jdbc.sql("SELECT max(token_count) FROM document_chunks WHERE document_id = :id").param("id", id)
-				.query(Integer.class).single()).isLessThanOrEqualTo(500);
+				.query(Integer.class).single()).isLessThanOrEqualTo(120);
 	}
 
 	@Test

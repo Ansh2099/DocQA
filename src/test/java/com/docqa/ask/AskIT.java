@@ -33,7 +33,7 @@ class AskIT extends PipelineIntegrationTest {
 		assertThat(citation.get("filename").asString()).isEqualTo("handbook.md");
 		assertThat(citation.get("chunkIndex").asInt()).isZero();
 		assertThat(citation.get("pageStart").isNull()).isTrue();
-		assertThat(citation.get("similarity").asDouble()).isGreaterThan(0.55);
+		assertThat(citation.get("similarity").asDouble()).isGreaterThan(0.60);
 		assertThat(citation.get("excerpt").asString()).startsWith(VACATION);
 		assertThat(result.field("answer")).isEqualTo(repeat(VACATION) + " [1]");
 		assertThat(result.json().get("notReadyDocumentIds")).isEmpty();
@@ -198,6 +198,6 @@ class AskIT extends PipelineIntegrationTest {
 	}
 
 	private static String repeat(String sentence) {
-		return IntStream.range(0, 30).mapToObj(i -> sentence).collect(Collectors.joining(" "));
+		return IntStream.range(0, 8).mapToObj(i -> sentence).collect(Collectors.joining(" "));
 	}
 }
