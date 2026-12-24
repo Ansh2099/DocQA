@@ -10,11 +10,11 @@ Phase 1 is being built in three slices (see [`SPEC.md`](SPEC.md)).
 
 | Slice | Scope | State |
 |---|---|---|
-| 1. Upload | Project setup, Docker Compose, `documents` schema, API key, duplicate-safe upload, document status | In progress: setup, schema, repository and response mapping done; upload service, API key filter and endpoints next |
-| 2. Pipeline | Background workers with leases, retries and `Dead` handling; PDF/Markdown/text parsing, chunking, embeddings | Not started |
+| 1. Upload | Project setup, Docker Compose, `documents` schema, API key, duplicate-safe upload, document status | **Done** |
+| 2. Pipeline | Background workers with leases, retries and `Dead` handling; PDF/Markdown/text parsing, chunking, embeddings | In progress: `document_chunks` table (pgvector, HNSW) and the AI client done; parsing and chunking next |
 | 3. Asking | Similarity search, grounded answers with citations, AI failure handling, `DECISIONS.md` | Not started |
 
-The API below is the planned contract. Nothing is served yet: every path returns `404`.
+Upload and document status work today. Documents stay `Uploaded` until the background pipeline lands in Slice 2. `/ask` is planned for Slice 3.
 
 ## How it works
 
@@ -30,9 +30,9 @@ The API below is the planned contract. Nothing is served yet: every path returns
 
 - Java 21, Spring Boot 4.2.1 (Web MVC, JDBC via `JdbcClient`, Flyway, Validation)
 - PostgreSQL 17 with pgvector 1.0 (`pgvector/pgvector:1.0.0-pg17`)
-- Ollama through its OpenAI-compatible API: `nomic-embed-text` (768-dimension embeddings) and `llama3.2:3b` for answers *(Slice 2 and 3)*
+- Ollama through its OpenAI-compatible API: `nomic-embed-text` (768-dimension embeddings) and `llama3.2:3b` for answers
 - Apache PDFBox and JTokkit for parsing and chunking *(Slice 2)*
-- JUnit 5, Testcontainers, Awaitility
+- JUnit 5, Testcontainers, WireMock, Awaitility
 
 ## Prerequisites
 
@@ -110,15 +110,47 @@ Integration tests always run against real PostgreSQL with pgvector, never an in-
 
 Worker, chunking, retrieval and timeout settings are under `docqa.*` in [`application.yml`](src/main/resources/application.yml).
 
-## API (planned)
+## API
 
 Every request needs the `X-API-Key` header.
 
-| Method | Path | Auth | Purpose |
-|---|---|---|---|
-| POST | `/documents` | `X-API-Key` | Upload a PDF, Markdown or text file (multipart part `file`, up to 10 MB). `202` for a new document, `200` with the existing one for a duplicate |
-| GET | `/documents/{id}` | `X-API-Key` | Status, attempt count, last error and chunk count |
-| POST | `/ask` | `X-API-Key` | `{"question": "...", "documentIds": [...]}` returns an answer and its citations (document, chunk, page) |
+| Method | Path | Auth | Purpose | State |
+|---|---|---|---|---|
+| POST | `/documents` | `X-API-Key` | Upload a PDF, Markdown or text file (multipart part `file`, up to 10 MB). `202` + `Location` for a new document, `200` with the existing one for a duplicate | Works |
+| GET | `/documents/{id}` | `X-API-Key` | Status, attempt count, last error | Works (chunk count comes with Slice 2) |
+| POST | `/ask` | `X-API-Key` | `{"question": "...", "documentIds": [...]}` returns an answer and its citations (document, chunk, page) | Slice 3 |
+
+### Try it
+
+With the app running (any of the ways above):
+
+```bash
+printf '# Handbook\n\nNew employees get 20 vacation days per year.\n' > handbook.md
+
+curl -i -H "X-API-Key: local-dev-key" -F "file=@handbook.md" localhost:8080/documents
+```
+
+```
+HTTP/1.1 202
+Location: /documents/7c3925d9-94f9-4ae9-84d2-a3699aaf42de
+{"id":"7c3925d9-…","filename":"handbook.md","fileType":"MARKDOWN","sizeBytes":57,"status":"Uploaded","attemptCount":0,"lastError":null,"nextRetryAt":null,"createdAt":"…","updatedAt":"…"}
+```
+
+Uploading the same content again, under any name, returns `200` with the same `id`:
+
+```bash
+cp handbook.md copy.md
+curl -H "X-API-Key: local-dev-key" -F "file=@copy.md" localhost:8080/documents
+curl -H "X-API-Key: local-dev-key" localhost:8080/documents/<id>
+```
+
+Errors:
+
+```bash
+curl localhost:8080/documents/<id>                                              # {"error":"Missing or wrong API key."}       401
+curl -H "X-API-Key: local-dev-key" -F "file=@letter.docx" localhost:8080/documents   # {"error":"Unsupported file type."}         415
+curl -H "X-API-Key: local-dev-key" -F "file=@big.txt" localhost:8080/documents       # {"error":"File too large."}  (over 10 MB)  413
+```
 
 Statuses: `Uploaded`, `Parsing`, `Chunking`, `Embedding`, `Ready`, `Failed` (will retry), `Dead` (gave up).
 
@@ -133,7 +165,7 @@ Errors come back as `{"error": "<message>"}`:
 | `AI service unavailable, try again.` | 503 |
 | `Missing or wrong API key.` | 401 |
 
-When nothing relevant is found, `/ask` returns `200` with the answer `I couldn't find this in your documents.` and no citations.
+When nothing relevant is found, `/ask` will return `200` with the answer `I couldn't find this in your documents.` and no citations.
 
 ## Notes
 
