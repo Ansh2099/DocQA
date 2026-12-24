@@ -15,6 +15,30 @@ services:
       timeout: 3s
       retries: 10
 
+  ollama:
+    image: ollama/ollama:0.40.25
+    environment:
+      OLLAMA_CONTEXT_LENGTH: "8192"
+    volumes:
+      - ollama:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  ollama-init:
+    image: ollama/ollama:0.40.25
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      DOCQA_CHAT_MODEL: ${DOCQA_CHAT_MODEL:-llama3.2:3b}
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["ollama pull nomic-embed-text && ollama pull \"$$DOCQA_CHAT_MODEL\""]
+    depends_on:
+      ollama:
+        condition: service_healthy
+    restart: "no"
+
   app:
     build: .
     environment:
@@ -22,6 +46,8 @@ services:
       SPRING_DATASOURCE_USERNAME: docqa
       SPRING_DATASOURCE_PASSWORD: docqa
       DOCQA_API_KEY: ${DOCQA_API_KEY:-local-dev-key}
+      DOCQA_AI_BASE_URL: ${DOCQA_AI_BASE_URL:-http://ollama:11434/v1}
+      DOCQA_CHAT_MODEL: ${DOCQA_CHAT_MODEL:-llama3.2:3b}
     ports:
       - "8080:8080"
     depends_on:
@@ -30,3 +56,4 @@ services:
 
 volumes:
   pgdata:
+  ollama:
