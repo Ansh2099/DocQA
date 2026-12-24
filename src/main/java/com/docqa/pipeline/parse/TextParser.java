@@ -8,7 +8,7 @@ import java.util.List;
 
 public final class TextParser {
 
-	private static final String BYTE_ORDER_MARK = "﻿";
+	private static final String BYTE_ORDER_MARK = "\uFEFF";
 
 	private TextParser() {
 	}
