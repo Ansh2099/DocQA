@@ -1,12 +1,8 @@
 package com.docqa;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.context.annotation.Import;
 
-@Import(TestcontainersConfiguration.class)
-@SpringBootTest(properties = "docqa.api-key=test-key")
-class DocqaApplicationIT {
+class DocqaApplicationIT extends IntegrationTest {
 
 	@Test
 	void contextLoads() {
