@@ -203,8 +203,8 @@ COMMIT;
   - **PDF:** PDFBox `Loader.loadPDF`, then `PDFTextStripper` one page at a time (`setStartPage(i)`/`setEndPage(i)`), giving 1-based page numbers.
   - **Markdown and text:** strict UTF-8 decode, with any leading BOM removed. No page numbers.
   - **All types:** remove `\u0000` (PostgreSQL `TEXT` rejects it), turn `\r\n` into `\n`, collapse runs of spaces and tabs, and collapse 3+ newlines to 2.
-- **Splitting into units:** paragraphs (separated by blank lines). A paragraph over the cap is split into sentences with `BreakIterator`. A sentence still over the cap is split by token count. Each unit keeps its page number and token count.
-- **Packing:** add units to the current chunk while it stays within `max-tokens` (500). When the next unit doesn't fit, close the chunk and start the next one with the trailing units of the previous one that add up to at most `overlap-tokens` (80). The overlap is whole sentences or paragraphs, never part of a word.
+- **Splitting into units:** paragraphs (separated by blank lines). A paragraph over the cap is split into sentences with `BreakIterator`. A sentence still over the cap is split between words, and a single word over the cap (a long URL or a run of symbols) is split by characters. Line breaks inside a paragraph become spaces. Each unit keeps its page number and token count.
+- **Packing:** add units to the current chunk while it stays within `max-tokens` (500). When the next unit doesn't fit, close the chunk and start the next one with the trailing units of the previous one that add up to at most `overlap-tokens` (80). The overlap is whole sentences or paragraphs, never part of a word. It never repeats a whole chunk, and it's dropped if it wouldn't leave room for the next unit. Units are joined with a blank line where a paragraph starts and a space otherwise, and `token_count` is the count of the joined text.
 - **Chunk fields:** `chunk_index` (from 0), `token_count`, `page_start` (page of the first unit), `page_end` (page of the last unit). The pages are null for Markdown and text.
 - **Why these numbers:** chunks that are too large blur several topics into one vector, so similarity drops and citations get vague. Chunks that are too small lose the context a fact needs and spread one answer over many chunks. 500 is a common starting point for this embedding model. 80 tokens (16%) keeps a fact on a boundary whole in at least one chunk without much duplicate storage. Both are config, and `DECISIONS.md` records the final values after tuning (task 36).
 
@@ -729,22 +729,23 @@ Commit: `Add chunker`.
 
 #### Phase 11 — Repositories
 
-**Task 19.** `pipeline/LeaseRepository`:
-- `Optional<Claim> claimNext(int leaseSeconds, int maxAttempts)` (D3);
-- `int sweepExhaustedLeases(int maxAttempts)` (D4);
-- `ClaimedContent loadContent(Claim)` (fenced);
+**Task 19.** `pipeline/LeaseRepository`, which reads the lease duration and the attempt limit from `DocQaProperties`:
+- `Optional<Claim> claimNext()` (D3);
+- `int sweepExhaustedLeases()` (D4);
+- `ClaimedContent loadContent(Claim)` (fenced, returns the file type and bytes);
 - `void advance(Claim, DocumentStatus from, DocumentStatus to)`;
 - `void renew(Claim)`;
 - `void markFailed(Claim, String error, long delaySeconds)`;
-- `void markDead(Claim, String error)`.
+- `void markDead(Claim, String error)`;
+- `void markReady(Claim)`, the fenced `UPDATE` that opens D6's finish transaction.
 
 Each fenced method throws `LeaseLostException` on 0 rows.
 
 Commit: `Add lease repository`.
 
 **Task 20.** Chunk repository:
-- `pipeline/ChunkRepository.replaceChunks(UUID documentId, List<EmbeddedChunk>)`: delete, then a JDBC batch insert.
-- `DocumentRepository.findById` gains `chunkCount` (a subquery), and `DocumentResponse` and `DocumentMapper` gain the field. These are bundled, because the response change doesn't compile without the query.
+- `pipeline/ChunkRepository.replaceChunks(UUID documentId, List<EmbeddedChunk>)`: delete, then a JDBC batch insert. It uses `JdbcTemplate.batchUpdate`, because `JdbcClient` has no batch API. `VectorLiteral` writes the `[0.1,0.2,…]` text.
+- The document query gains `chunkCount` (a subquery, so `findById` and `findByHash` both return it), and `DocumentResponse` and `DocumentMapper` gain the field. These are bundled, because the response change doesn't compile without the query.
 
 Commit: `Add chunk repository`.
 
@@ -754,7 +755,7 @@ Commit: `Add chunk repository`.
 
 Commit: `Add backoff`.
 
-**Task 22.** `pipeline/DocumentProcessor.process(Claim)`, not `@Transactional`:
+**Task 22.** `pipeline/DocumentProcessor.process(Claim, String workerId)`, not `@Transactional`:
 1. Load the content.
 2. Parse, then advance to `CHUNKING`.
 3. Chunk, then advance to `EMBEDDING`.
@@ -771,8 +772,8 @@ Each step logs one info line with `documentId`, `attempt` and `workerId`.
 Commit: `Add document processor`.
 
 **Task 23.** `pipeline/DocumentWorker`, scheduled when `docqa.worker.enabled`:
-- `pollOnce()`: sweep, then claim while a semaphore permit is free, and submit to the executor (A14).
-- `config/WorkerConfig`: `@EnableScheduling`, and a `ThreadPoolTaskExecutor` with `core = max = concurrency` and a queue of 0, so the semaphore is the only limit.
+- `pollOnce()`: sweep, then claim while a semaphore permit is free, and submit to the executor (A14). The bean always exists, so tests can call `pollOnce()` with scheduling off.
+- `config/WorkerConfig`: a `ThreadPoolTaskExecutor` with `core = max = concurrency` and the default queue, and a nested `@EnableScheduling` `SchedulingConfigurer` that only loads when `docqa.worker.enabled=true` and registers `pollOnce()` with a fixed delay of `poll-interval`. The semaphore is the real limit. A queue of 0 was dropped: a task releases its permit in `finally` a moment before its thread is free again, so a new claim could be rejected in that gap.
 - On shutdown, the executor waits up to 30 seconds. Anything still running after that is recovered by its lease.
 
 Commit: `Add document worker`.
@@ -785,8 +786,9 @@ Commit: `Add document worker`.
 - `ChunkerSizeTest`: no chunk exceeds `max-tokens`; an oversized sentence is hard-split.
 - `ChunkerOverlapTest`: the overlap is whole units of at most 80 tokens.
 - `ChunkerPageTrackingTest`: a chunk across a page break records both pages.
+- `TextNormalizerTest` and `DocumentParserTest`: the normalization rules, and D5's empty and blank-text checks.
 - `BackoffTest`: 30, 60, 120, 240, and the cap.
-- `OpenAiCompatibleClientTest` (WireMock):
+- The WireMock client tests below were written in Phase 9 (`OpenAiCompatibleClient{Embedding,Chat,Failure}Test`):
   - the request bodies and the bearer header;
   - vectors parsed;
   - the wrong vector count or size;
@@ -819,12 +821,12 @@ Commit: `Add claim tests`.
 
 Commit: `Add crash recovery tests`.
 
-**Task 27.** `RetryIT` and `PermanentFailureIT`, with `backoff-base: 0s`:
+**Task 27.** `RetryIT` and `PermanentFailureIT`. Retries are made due with SQL rather than `backoff-base: 0s`, so every IT shares one Spring context and one container, and the real 30 s and 60 s delays can be checked:
 - `RetryIT`:
   - the fake embedding always fails: after 5 polls the document is `Dead`, with attempt 5 and the AI error in `last_error`. The statuses go `Failed` four times, then `Dead`;
   - the fake fails twice, then works: the document is `Ready` on attempt 3;
   - `Ready` is never written while the AI fails, checked after each poll.
-- `PermanentFailureIT`: an empty `.txt`, a blank-page PDF, a corrupt PDF and invalid UTF-8 are each `Dead` on attempt 1 with D5's message, and the embedding client is never called.
+- `PermanentFailureIT`: an empty `.txt`, a whitespace-only `.txt`, a blank-page PDF, a corrupt PDF, a password-protected PDF and invalid UTF-8 are each `Dead` on attempt 1 with D5's message, and the embedding client is never called.
 
 Commit: `Add retry tests`.
 
