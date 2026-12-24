@@ -29,6 +29,8 @@
 	<properties>
 		<java.version>21</java.version>
 		<argLine>-Duser.timezone=UTC</argLine>
+		<failsafe.excludedGroups>ollama</failsafe.excludedGroups>
+		<failsafe.groups></failsafe.groups>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -124,8 +126,22 @@
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-failsafe-plugin</artifactId>
+				<configuration>
+					<groups>${failsafe.groups}</groups>
+					<excludedGroups>${failsafe.excludedGroups}</excludedGroups>
+				</configuration>
 			</plugin>
 		</plugins>
 	</build>
+
+	<profiles>
+		<profile>
+			<id>ollama</id>
+			<properties>
+				<failsafe.groups>ollama</failsafe.groups>
+				<failsafe.excludedGroups></failsafe.excludedGroups>
+			</properties>
+		</profile>
+	</profiles>
 
 </project>
