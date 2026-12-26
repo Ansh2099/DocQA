@@ -13,7 +13,7 @@ Behind that simple surface is a processing pipeline built to survive crashes, re
 * People ask AI chat tools about their own files and get confident answers that may not be in the file at all. They have no way to check where an answer came from.
 * Most "chat with your PDF" projects break quietly. The same file gets processed twice, a crash halfway through leaves a document stuck forever, and a slow AI call returns half an answer.
 * DocQA shows the opposite: a small product that is honest about what it knows and reliable when things fail.
-* It is also a portfolio project. It has to show production backend judgment in Java and Spring, and its owner must be able to defend every decision in an interview.
+* It has to show production backend judgment in Java and Spring, and its owner must be able to explain every decision.
 
 ## 3. Goals
 
@@ -38,7 +38,7 @@ Behind that simple surface is a processing pipeline built to survive crashes, re
 
 ## 5. Users
 
-* **Owner:** Builds and runs DocQA, and demos it in interviews.
+* **Owner:** Builds and runs DocQA, and demos it.
 * **API user:** Anyone holding the API key, using `curl` or Postman to upload documents and ask questions. In practice, the owner and the people he demos it to.
 
 ## 6. User flows
@@ -159,7 +159,7 @@ Each case gets its own plain message:
 
 1. **Build (17 to 19 Dec):** Upload and duplicates; the pipeline, workers, and retries; chunking, embeddings, and asking with citations. Every acceptance check passes.
 2. **Understand (21 to 30 Dec):** Read the upload path line by line, then one of the six questions per session, then all six out loud. Write the `README` and `DECISIONS.md` in the owner's own words.
-3. **Ship (31 Dec to 2 Jan):** Draft the LinkedIn post on 31 Dec. Add DocQA to the resume on 2 Jan, only once all six questions can be answered cold. Post in the first week of January.
+3. **Ship (31 Dec to 2 Jan):** Release DocQA once all six questions can be answered cold.
 
 > Code written with an AI coding agent counts as done only after the owner can explain it. That is what milestone 2 is for.
 
@@ -179,7 +179,7 @@ Each case gets its own plain message:
 ### Open
 * **Chat model:** Which small model runs fast enough on the owner's laptop. Decide on day 1 of the build.
 * **Name:** DocQA is a working name.
-* **Live demo:** Whether to host it later, so interviewers can try it from a link instead of a local setup.
+* **Live demo:** Whether to host it later, so people can try it from a link instead of a local setup.
 
 ## 12. Handed to the engineering spec
 

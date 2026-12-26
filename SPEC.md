@@ -318,7 +318,7 @@ Every error body is `{"error": "<message>"}`.
 
 **A1 — `JdbcClient` with hand-written SQL, no JPA.** Every statement that carries a guarantee (`ON CONFLICT`, `SKIP LOCKED`, fenced updates, the vector search) is SQL you can read in the repository class. Rows are Java records. With JPA, these would be native queries anyway, and loading a `Document` entity would risk pulling 10 MB of `content` into memory for a status check.
 
-**A2 — An OpenAI-compatible HTTP client, not Spring AI.** Ollama serves the OpenAI API at `/v1`, and so do OpenAI, vLLM, LM Studio and Groq. Swapping provider is `base-url`, `api-key` and `model` in config (PRD 7.5). The two calls needed are about 100 lines with every timeout visible. Spring AI would add auto-configuration and an abstraction layer to explain in an interview. A provider must return 768-dimension vectors. OpenAI's `text-embedding-3-small` can, with a `dimensions: 768` request field; adding that field is a one-line change if that provider is ever used.
+**A2 — An OpenAI-compatible HTTP client, not Spring AI.** Ollama serves the OpenAI API at `/v1`, and so do OpenAI, vLLM, LM Studio and Groq. Swapping provider is `base-url`, `api-key` and `model` in config (PRD 7.5). The two calls needed are about 100 lines with every timeout visible. Spring AI would add auto-configuration and an abstraction layer to explain. A provider must return 768-dimension vectors. OpenAI's `text-embedding-3-small` can, with a `dimensions: 768` request field; adding that field is a one-line change if that provider is ever used.
 
 **A3 — A plain servlet filter for the API key, not Spring Security.**
 - One static key needs one `OncePerRequestFilter`, registered first and applied to every path, health checks included (PRD 7.5: "every request").
@@ -961,7 +961,7 @@ Commit: `Complete README`.
 - the lease and pickup approach;
 - the similarity threshold;
 - AI failure handling;
-- also D1, D6 and A1–A3, so the six interview questions each have a written answer.
+- also D1, D6 and A1–A3, so each of the six questions in PRD 9 has a written answer.
 
 Commit: `Add decisions`.
 
